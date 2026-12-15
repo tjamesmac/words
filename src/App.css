@@ -13,6 +13,7 @@
 }
 
 .session-header {
+  width: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -31,27 +32,130 @@
   color: var(--text);
 }
 
-.word-dots {
+.progress-row {
+  width: 100%;
   display: flex;
-  gap: 10px;
   align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
 
-.word-dot {
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
+.progress-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.progress-percent {
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-h);
+}
+
+.progress-toggle {
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  cursor: pointer;
+  transition:
+    border-color 0.15s,
+    color 0.15s,
+    background-color 0.15s;
+}
+
+.progress-toggle:hover {
+  border-color: var(--accent-border);
+  color: var(--text-h);
+}
+
+.progress-track {
+  width: 100%;
+  height: 10px;
+  border-radius: 999px;
   background: var(--border);
-  transition: transform 0.15s, background-color 0.15s;
+  overflow: hidden;
 }
 
-.word-dot.is-current {
-  background: var(--accent);
-  transform: scale(1.25);
-}
-
-.word-dot.is-done {
+.progress-fill {
+  height: 100%;
+  border-radius: 999px;
   background: #22c55e;
+  transition: width 0.25s ease;
+}
+
+.word-grid {
+  width: 100%;
+  max-height: 200px;
+  overflow-y: auto;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 12px;
+  margin-top: 4px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--social-bg);
+  box-sizing: border-box;
+}
+
+.word-chip {
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.2;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  transition:
+    border-color 0.15s,
+    background-color 0.15s,
+    color 0.15s;
+}
+
+.word-chip:hover:not(:disabled) {
+  border-color: var(--accent-border);
+  color: var(--text-h);
+}
+
+.word-chip:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.word-chip.is-done {
+  border-color: rgba(34, 197, 94, 0.45);
+  background: rgba(34, 197, 94, 0.12);
+  color: #16a34a;
+}
+
+@media (prefers-color-scheme: dark) {
+  .word-chip.is-done {
+    color: #4ade80;
+  }
+}
+
+.word-chip.is-current {
+  border-color: var(--accent);
+  background: var(--accent-bg);
+  color: var(--text-h);
+  font-weight: 600;
+}
+
+.word-chip-check {
+  font-size: 11px;
+  font-weight: 700;
+  color: #22c55e;
 }
 
 .word-card {
@@ -123,7 +227,10 @@
   background: var(--bg);
   color: var(--text-h);
   cursor: pointer;
-  transition: border-color 0.15s, background-color 0.15s, opacity 0.15s;
+  transition:
+    border-color 0.15s,
+    background-color 0.15s,
+    opacity 0.15s;
 }
 
 .btn:hover:not(:disabled) {
@@ -153,6 +260,38 @@
 
 .btn-danger:hover:not(:disabled) {
   opacity: 0.9;
+}
+
+.btn-link {
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  padding: 4px 10px;
+  margin-top: -14px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+  transition:
+    color 0.15s,
+    opacity 0.15s;
+}
+
+.btn-link:hover:not(:disabled) {
+  color: var(--text-h);
+}
+
+.btn-link:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.empty-state {
+  font-size: 15px;
+  color: var(--text);
 }
 
 .error {

@@ -2,8 +2,9 @@ import "./App.css";
 import { useState, useRef, useEffect } from "react";
 import { useUserMedia } from "./hooks/useUserMedia";
 
-const WORDS_TO_RECORD = ["I", "Up", "Look", "In"] as const;
+import { WORDS_TO_RECORD } from "./list_of_words";
 const AUDIO_CONSTRAINTS = { video: false, audio: true } as const;
+const SKIP_TO_END_THRESHOLD = 3;
 
 interface RecordedClip {
   word: string;
@@ -15,13 +16,19 @@ function createEmptyClips(): (RecordedClip | null)[] {
   return WORDS_TO_RECORD.map(() => null);
 }
 
-function findNextUnrecordedIndex(
-  clips: (RecordedClip | null)[],
-  fromIndex: number,
-): number {
+function findNextUnrecordedIndex(clips: (RecordedClip | null)[], fromIndex: number): number {
   for (let offset = 1; offset <= clips.length; offset++) {
     const idx = (fromIndex + offset) % clips.length;
     if (clips[idx] === null) {
+      return idx;
+    }
+  }
+  return -1;
+}
+
+function findNextRecordedIndex(clips: (RecordedClip | null)[], fromIndex: number): number {
+  for (let idx = fromIndex; idx < clips.length; idx++) {
+    if (clips[idx] !== null) {
       return idx;
     }
   }
@@ -34,6 +41,9 @@ export function Words() {
   const [isRecording, setIsRecording] = useState(false);
   const [recorderError, setRecorderError] = useState<string | null>(null);
   const [playingIndex, setPlayingIndex] = useState<number | null>(null);
+  const [showWordList, setShowWordList] = useState(false);
+  const [skipCount, setSkipCount] = useState(0);
+  const [isSessionEndedEarly, setIsSessionEndedEarly] = useState(false);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
@@ -48,6 +58,7 @@ export function Words() {
   const isMediaRecorderSupported = typeof MediaRecorder !== "undefined";
   const recordedCount = clips.filter((clip) => clip !== null).length;
   const isSessionComplete = recordedCount === WORDS_TO_RECORD.length;
+  const isReviewing = isSessionComplete || isSessionEndedEarly;
   const currentWord = WORDS_TO_RECORD[currentIndex];
   const displayError = error ?? recorderError;
 
@@ -73,15 +84,11 @@ export function Words() {
   }, []);
 
   async function handleStartRecording() {
-    if (isRecording || isSessionComplete) return;
+    if (isRecording || isReviewing) return;
 
     setRecorderError(null);
-    const hasLiveTrack = stream
-      ?.getAudioTracks()
-      .some((track) => track.readyState === "live");
-    const activeStream = hasLiveTrack
-      ? stream
-      : await startCapture(AUDIO_CONSTRAINTS);
+    const hasLiveTrack = stream?.getAudioTracks().some((track) => track.readyState === "live");
+    const activeStream = hasLiveTrack ? stream : await startCapture(AUDIO_CONSTRAINTS);
     if (!activeStream) return;
 
     const wordIndex = currentIndex;
@@ -143,9 +150,7 @@ export function Words() {
       recorder.start();
       setIsRecording(true);
     } catch (err) {
-      setRecorderError(
-        err instanceof Error ? err.message : "Could not start recording.",
-      );
+      setRecorderError(err instanceof Error ? err.message : "Could not start recording.");
       setIsRecording(false);
     }
   }
@@ -162,7 +167,20 @@ export function Words() {
     const nextUnrecorded = findNextUnrecordedIndex(clips, currentIndex);
     if (nextUnrecorded !== -1) {
       setCurrentIndex(nextUnrecorded);
+      setSkipCount((count) => count + 1);
     }
+  }
+
+  function handleEndSession() {
+    if (isRecording) return;
+    stopCapture();
+    setShowWordList(false);
+    setIsSessionEndedEarly(true);
+  }
+
+  function handleResumeSession() {
+    stopAllAudio();
+    setIsSessionEndedEarly(false);
   }
 
   function stopAllAudio() {
@@ -202,15 +220,18 @@ export function Words() {
       return;
     }
 
+    const firstRecorded = findNextRecordedIndex(clips, 0);
+    if (firstRecorded === -1) return;
+
     stopAllAudio();
     isPlayingAllRef.current = true;
-    playClipAt(0);
+    playClipAt(firstRecorded);
   }
 
   function handleAudioEnded(index: number) {
     if (isPlayingAllRef.current && playingIndexRef.current === index) {
-      const nextIndex = index + 1;
-      if (nextIndex < WORDS_TO_RECORD.length) {
+      const nextIndex = findNextRecordedIndex(clipsRef.current, index + 1);
+      if (nextIndex !== -1) {
         playClipAt(nextIndex);
       } else {
         isPlayingAllRef.current = false;
@@ -236,12 +257,7 @@ export function Words() {
 
   function handleAudioPause(index: number) {
     const audio = audioRefs.current[index];
-    if (
-      isPlayingAllRef.current &&
-      playingIndexRef.current === index &&
-      audio &&
-      !audio.ended
-    ) {
+    if (isPlayingAllRef.current && playingIndexRef.current === index && audio && !audio.ended) {
       isPlayingAllRef.current = false;
       playingIndexRef.current = null;
       setPlayingIndex(null);
@@ -260,94 +276,140 @@ export function Words() {
     clipsRef.current = empty;
     setClips(empty);
     setCurrentIndex(0);
+    setShowWordList(false);
+    setSkipCount(0);
+    setIsSessionEndedEarly(false);
     setRecorderError(null);
   }
 
   if (!isSupported || !isMediaRecorderSupported) {
     return (
       <main className="session">
-        <p className="error">
-          Audio recording is not supported in this browser.
-        </p>
+        <p className="error">Audio recording is not supported in this browser.</p>
       </main>
     );
   }
 
-  if (isSessionComplete) {
+  if (isReviewing) {
     return (
       <main className="session">
         <header className="session-header">
-          <p className="progress">Session complete</p>
+          <p className="progress">
+            {isSessionComplete
+              ? "Session complete"
+              : `Session ended · ${recordedCount} of ${WORDS_TO_RECORD.length} recorded`}
+          </p>
           <h1>Review Words</h1>
         </header>
 
         <div className="controls">
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={handlePlayAll}
-          >
-            {playingIndex !== null ? "Stop Playback" : "Play All"}
-          </button>
-          <button
-            type="button"
-            className="btn"
-            onClick={handleNewSession}
-          >
+          {recordedCount > 0 && (
+            <button type="button" className="btn btn-primary" onClick={handlePlayAll}>
+              {playingIndex !== null ? "Stop Playback" : "Play All"}
+            </button>
+          )}
+          {!isSessionComplete && (
+            <button type="button" className="btn" onClick={handleResumeSession}>
+              Continue Recording
+            </button>
+          )}
+          <button type="button" className="btn" onClick={handleNewSession}>
             New Session
           </button>
         </div>
 
-        <ul className="clip-list">
-          {clips.map((clip, index) => {
-            if (!clip) return null;
-            const isPlaying = playingIndex === index;
-            return (
-              <li
-                key={clip.word}
-                className={`clip-item${isPlaying ? " is-playing" : ""}`}
-              >
-                <span className="clip-word">{clip.word}</span>
-                <audio
-                  ref={(el) => {
-                    audioRefs.current[index] = el;
-                  }}
-                  controls
-                  src={clip.url}
-                  onEnded={() => handleAudioEnded(index)}
-                  onPlay={() => handleAudioPlay(index)}
-                  onPause={() => handleAudioPause(index)}
-                />
-              </li>
-            );
-          })}
-        </ul>
+        {recordedCount === 0 ? (
+          <p className="empty-state">No recordings completed in this session.</p>
+        ) : (
+          <ul className="clip-list">
+            {clips.map((clip, index) => {
+              if (!clip) return null;
+              const isPlaying = playingIndex === index;
+              return (
+                <li key={clip.word} className={`clip-item${isPlaying ? " is-playing" : ""}`}>
+                  <span className="clip-word">{clip.word}</span>
+                  <audio
+                    ref={(el) => {
+                      audioRefs.current[index] = el;
+                    }}
+                    controls
+                    src={clip.url}
+                    onEnded={() => handleAudioEnded(index)}
+                    onPlay={() => handleAudioPlay(index)}
+                    onPause={() => handleAudioPause(index)}
+                  />
+                </li>
+              );
+            })}
+          </ul>
+        )}
       </main>
     );
   }
 
-  const hasMultipleUnrecorded =
-    WORDS_TO_RECORD.length - recordedCount > 1;
+  const totalWords = WORDS_TO_RECORD.length;
+  const progressPercent = totalWords > 0 ? Math.round((recordedCount / totalWords) * 100) : 0;
+  const progressWidth = totalWords > 0 ? (recordedCount / totalWords) * 100 : 0;
+  const isCurrentRecorded = clips[currentIndex] !== null;
+  const hasOtherUnrecorded = clips.some((clip, index) => clip === null && index !== currentIndex);
 
   return (
     <main className="session">
       <header className="session-header">
-        <p className="progress">
-          Recorded {recordedCount} of {WORDS_TO_RECORD.length}
-        </p>
-        <div className="word-dots" aria-label="Word progress">
-          {WORDS_TO_RECORD.map((word, index) => {
-            const isDone = clips[index] !== null;
-            const isCurrent = index === currentIndex;
-            return (
-              <span
-                key={word}
-                className={`word-dot${isDone ? " is-done" : ""}${isCurrent ? " is-current" : ""}`}
-                title={word}
-              />
-            );
-          })}
+        <div className="progress-row">
+          <p className="progress">
+            Recorded {recordedCount} of {totalWords}
+          </p>
+          <div className="progress-actions">
+            <span className="progress-percent">{progressPercent}%</span>
+            <button
+              type="button"
+              className="progress-toggle"
+              onClick={() => setShowWordList((open) => !open)}
+              aria-expanded={showWordList}
+              aria-controls="word-list-panel"
+            >
+              {showWordList ? "Hide words" : "All words"}
+            </button>
+          </div>
         </div>
+
+        <div
+          className="progress-track"
+          role="progressbar"
+          aria-label="Recording progress"
+          aria-valuemin={0}
+          aria-valuemax={totalWords}
+          aria-valuenow={recordedCount}
+        >
+          <div className="progress-fill" style={{ width: `${progressWidth}%` }} />
+        </div>
+
+        {showWordList && (
+          <div id="word-list-panel" className="word-grid" aria-label="All words">
+            {WORDS_TO_RECORD.map((word, index) => {
+              const isDone = clips[index] !== null;
+              const isCurrent = index === currentIndex;
+              return (
+                <button
+                  key={word}
+                  type="button"
+                  className={`word-chip${isDone ? " is-done" : ""}${isCurrent ? " is-current" : ""}`}
+                  onClick={() => setCurrentIndex(index)}
+                  disabled={isRecording}
+                  aria-current={isCurrent ? "step" : undefined}
+                >
+                  {isDone && (
+                    <span className="word-chip-check" aria-hidden="true">
+                      ✓
+                    </span>
+                  )}
+                  {word}
+                </button>
+              );
+            })}
+          </div>
+        )}
       </header>
 
       <div className="word-card">
@@ -374,29 +436,31 @@ export function Words() {
             onClick={() => void handleStartRecording()}
             disabled={isLoading}
           >
-            {isLoading ? "Starting Mic..." : "Start Recording"}
+            {isLoading ? "Starting Mic..." : isCurrentRecorded ? "Re-record" : "Start Recording"}
           </button>
         ) : (
-          <button
-            type="button"
-            className="btn btn-danger"
-            onClick={handleStopRecording}
-          >
+          <button type="button" className="btn btn-danger" onClick={handleStopRecording}>
             Stop Recording
           </button>
         )}
 
-        {hasMultipleUnrecorded && (
-          <button
-            type="button"
-            className="btn"
-            onClick={handleSkipWord}
-            disabled={isRecording}
-          >
+        {hasOtherUnrecorded && (
+          <button type="button" className="btn" onClick={handleSkipWord} disabled={isRecording}>
             Skip
           </button>
         )}
       </div>
+
+      {skipCount >= SKIP_TO_END_THRESHOLD && (
+        <button
+          type="button"
+          className="btn-link"
+          onClick={handleEndSession}
+          disabled={isRecording}
+        >
+          Skip to end
+        </button>
+      )}
     </main>
   );
 }
