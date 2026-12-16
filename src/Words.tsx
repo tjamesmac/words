@@ -2,9 +2,14 @@ import "./App.css";
 import { useState, useRef, useEffect } from "react";
 import { useUserMedia } from "./hooks/useUserMedia";
 
-import { WORDS_TO_RECORD } from "./list_of_words";
+import type { Grade } from "./grades";
 const AUDIO_CONSTRAINTS = { video: false, audio: true } as const;
 const SKIP_TO_END_THRESHOLD = 3;
+
+interface WordsProps {
+  grade: Grade;
+  onRecordingChange?: (isRecording: boolean) => void;
+}
 
 interface RecordedClip {
   word: string;
@@ -12,8 +17,8 @@ interface RecordedClip {
   url: string;
 }
 
-function createEmptyClips(): (RecordedClip | null)[] {
-  return WORDS_TO_RECORD.map(() => null);
+function createEmptyClips(words: readonly string[]): (RecordedClip | null)[] {
+  return words.map(() => null);
 }
 
 function findNextUnrecordedIndex(clips: (RecordedClip | null)[], fromIndex: number): number {
@@ -35,8 +40,9 @@ function findNextRecordedIndex(clips: (RecordedClip | null)[], fromIndex: number
   return -1;
 }
 
-export function Words() {
-  const [clips, setClips] = useState<(RecordedClip | null)[]>(createEmptyClips);
+export function Words({ grade, onRecordingChange }: WordsProps) {
+  const words = grade.words;
+  const [clips, setClips] = useState<(RecordedClip | null)[]>(() => createEmptyClips(words));
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isRecording, setIsRecording] = useState(false);
   const [recorderError, setRecorderError] = useState<string | null>(null);
@@ -57,14 +63,21 @@ export function Words() {
 
   const isMediaRecorderSupported = typeof MediaRecorder !== "undefined";
   const recordedCount = clips.filter((clip) => clip !== null).length;
-  const isSessionComplete = recordedCount === WORDS_TO_RECORD.length;
+  const isSessionComplete = words.length > 0 && recordedCount === words.length;
   const isReviewing = isSessionComplete || isSessionEndedEarly;
-  const currentWord = WORDS_TO_RECORD[currentIndex];
+  const currentWord = words[currentIndex];
   const displayError = error ?? recorderError;
 
   useEffect(() => {
     clipsRef.current = clips;
   }, [clips]);
+
+  useEffect(() => {
+    onRecordingChange?.(isRecording);
+    return () => {
+      onRecordingChange?.(false);
+    };
+  }, [isRecording, onRecordingChange]);
 
   useEffect(() => {
     return () => {
@@ -92,7 +105,7 @@ export function Words() {
     if (!activeStream) return;
 
     const wordIndex = currentIndex;
-    const word = WORDS_TO_RECORD[wordIndex];
+    const word = words[wordIndex];
 
     try {
       const recorder = new MediaRecorder(activeStream);
@@ -272,7 +285,7 @@ export function Words() {
         URL.revokeObjectURL(clip.url);
       }
     }
-    const empty = createEmptyClips();
+    const empty = createEmptyClips(words);
     clipsRef.current = empty;
     setClips(empty);
     setCurrentIndex(0);
@@ -284,7 +297,12 @@ export function Words() {
 
   if (!isSupported || !isMediaRecorderSupported) {
     return (
-      <main className="session">
+      <main
+        className="session"
+        role="tabpanel"
+        id={`grade-panel-${grade.id}`}
+        aria-labelledby={`grade-tab-${grade.id}`}
+      >
         <p className="error">Audio recording is not supported in this browser.</p>
       </main>
     );
@@ -292,14 +310,19 @@ export function Words() {
 
   if (isReviewing) {
     return (
-      <main className="session">
+      <main
+        className="session"
+        role="tabpanel"
+        id={`grade-panel-${grade.id}`}
+        aria-labelledby={`grade-tab-${grade.id}`}
+      >
         <header className="session-header">
           <p className="progress">
             {isSessionComplete
               ? "Session complete"
-              : `Session ended · ${recordedCount} of ${WORDS_TO_RECORD.length} recorded`}
+              : `Session ended · ${recordedCount} of ${words.length} recorded`}
           </p>
-          <h1>Review Words</h1>
+          <h1>Review {grade.label} Words</h1>
         </header>
 
         <div className="controls">
@@ -326,7 +349,10 @@ export function Words() {
               if (!clip) return null;
               const isPlaying = playingIndex === index;
               return (
-                <li key={clip.word} className={`clip-item${isPlaying ? " is-playing" : ""}`}>
+                <li
+                  key={`${clip.word}-${index}`}
+                  className={`clip-item${isPlaying ? " is-playing" : ""}`}
+                >
                   <span className="clip-word">{clip.word}</span>
                   <audio
                     ref={(el) => {
@@ -347,14 +373,19 @@ export function Words() {
     );
   }
 
-  const totalWords = WORDS_TO_RECORD.length;
+  const totalWords = words.length;
   const progressPercent = totalWords > 0 ? Math.round((recordedCount / totalWords) * 100) : 0;
   const progressWidth = totalWords > 0 ? (recordedCount / totalWords) * 100 : 0;
   const isCurrentRecorded = clips[currentIndex] !== null;
   const hasOtherUnrecorded = clips.some((clip, index) => clip === null && index !== currentIndex);
 
   return (
-    <main className="session">
+    <main
+      className="session"
+      role="tabpanel"
+      id={`grade-panel-${grade.id}`}
+      aria-labelledby={`grade-tab-${grade.id}`}
+    >
       <header className="session-header">
         <div className="progress-row">
           <p className="progress">
@@ -386,13 +417,13 @@ export function Words() {
         </div>
 
         {showWordList && (
-          <div id="word-list-panel" className="word-grid" aria-label="All words">
-            {WORDS_TO_RECORD.map((word, index) => {
+          <div id="word-list-panel" className="word-grid" aria-label={`All ${grade.label} words`}>
+            {words.map((word, index) => {
               const isDone = clips[index] !== null;
               const isCurrent = index === currentIndex;
               return (
                 <button
-                  key={word}
+                  key={`${word}-${index}`}
                   type="button"
                   className={`word-chip${isDone ? " is-done" : ""}${isCurrent ? " is-current" : ""}`}
                   onClick={() => setCurrentIndex(index)}
