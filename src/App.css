@@ -212,16 +212,16 @@
 }
 
 .word-card {
+  position: relative;
   width: 100%;
   min-height: 220px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 16px;
   border: 1px solid var(--border);
   border-radius: 16px;
-  padding: 32px;
+  padding: 48px 32px;
   box-sizing: border-box;
   background: var(--social-bg);
 }
@@ -235,12 +235,17 @@
 }
 
 .recording-status {
+  position: absolute;
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
   display: inline-flex;
   align-items: center;
   gap: 8px;
   font-size: 16px;
   font-weight: 500;
   color: #ef4444;
+  white-space: nowrap;
 }
 
 .recording-dot {
