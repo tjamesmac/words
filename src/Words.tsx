@@ -3,6 +3,7 @@ import { useState, useRef, useEffect } from "react";
 import { useUserMedia } from "./hooks/useUserMedia";
 
 import type { Grade } from "./grades";
+import { getNextRewardImage, WORDS_PER_REWARD } from "./rewards";
 const AUDIO_CONSTRAINTS = { video: false, audio: true } as const;
 const SKIP_TO_END_THRESHOLD = 3;
 
@@ -50,6 +51,7 @@ export function Words({ grade, onRecordingChange }: WordsProps) {
   const [showWordList, setShowWordList] = useState(false);
   const [skipCount, setSkipCount] = useState(0);
   const [isSessionEndedEarly, setIsSessionEndedEarly] = useState(false);
+  const [rewardImage, setRewardImage] = useState<string | null>(null);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
@@ -142,6 +144,7 @@ export function Words({ grade, onRecordingChange }: WordsProps) {
         const url = URL.createObjectURL(blob);
         const prevClips = clipsRef.current;
         const previousClip = prevClips[wordIndex];
+        const wasAlreadyRecorded = previousClip !== null;
         if (previousClip) {
           URL.revokeObjectURL(previousClip.url);
         }
@@ -150,6 +153,15 @@ export function Words({ grade, onRecordingChange }: WordsProps) {
         nextClips[wordIndex] = { word, blob, url };
         clipsRef.current = nextClips;
         setClips(nextClips);
+
+        const nextRecordedCount = nextClips.filter((clip) => clip !== null).length;
+        if (!wasAlreadyRecorded && nextRecordedCount % WORDS_PER_REWARD === 0) {
+          const nextReward = getNextRewardImage();
+          if (nextReward) {
+            setShowWordList(false);
+            setRewardImage(nextReward);
+          }
+        }
 
         const nextUnrecorded = findNextUnrecordedIndex(nextClips, wordIndex);
         if (nextUnrecorded === -1) {
@@ -292,6 +304,7 @@ export function Words({ grade, onRecordingChange }: WordsProps) {
     setShowWordList(false);
     setSkipCount(0);
     setIsSessionEndedEarly(false);
+    setRewardImage(null);
     setRecorderError(null);
   }
 
@@ -304,6 +317,52 @@ export function Words({ grade, onRecordingChange }: WordsProps) {
         aria-labelledby={`grade-tab-${grade.id}`}
       >
         <p className="error">Audio recording is not supported in this browser.</p>
+      </main>
+    );
+  }
+
+  const totalWords = words.length;
+  const progressPercent = totalWords > 0 ? Math.round((recordedCount / totalWords) * 100) : 0;
+  const progressWidth = totalWords > 0 ? (recordedCount / totalWords) * 100 : 0;
+
+  if (rewardImage) {
+    return (
+      <main
+        className="session"
+        role="tabpanel"
+        id={`grade-panel-${grade.id}`}
+        aria-labelledby={`grade-tab-${grade.id}`}
+      >
+        <header className="session-header">
+          <div className="progress-row">
+            <p className="progress">
+              Recorded {recordedCount} of {totalWords}
+            </p>
+            <span className="progress-percent">{progressPercent}%</span>
+          </div>
+
+          <div
+            className="progress-track"
+            role="progressbar"
+            aria-label="Recording progress"
+            aria-valuemin={0}
+            aria-valuemax={totalWords}
+            aria-valuenow={recordedCount}
+          >
+            <div className="progress-fill" style={{ width: `${progressWidth}%` }} />
+          </div>
+        </header>
+
+        <div className="reward-card">
+          <p className="reward-title">Great job! {recordedCount} words recorded!</p>
+          <img className="reward-image" src={rewardImage} alt="Reward picture" />
+        </div>
+
+        <div className="controls">
+          <button type="button" className="btn btn-primary" onClick={() => setRewardImage(null)}>
+            {isSessionComplete ? "Review Words" : "Next Word"}
+          </button>
+        </div>
       </main>
     );
   }
@@ -373,9 +432,6 @@ export function Words({ grade, onRecordingChange }: WordsProps) {
     );
   }
 
-  const totalWords = words.length;
-  const progressPercent = totalWords > 0 ? Math.round((recordedCount / totalWords) * 100) : 0;
-  const progressWidth = totalWords > 0 ? (recordedCount / totalWords) * 100 : 0;
   const isCurrentRecorded = clips[currentIndex] !== null;
   const hasOtherUnrecorded = clips.some((clip, index) => clip === null && index !== currentIndex);
 

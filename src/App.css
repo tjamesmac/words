@@ -256,6 +256,47 @@
   animation: pulse 1s ease-in-out infinite;
 }
 
+.reward-card {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 24px;
+  box-sizing: border-box;
+  background: var(--social-bg);
+  animation: reward-pop 0.28s ease-out;
+}
+
+.reward-title {
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--text-h);
+}
+
+.reward-image {
+  display: block;
+  max-width: 100%;
+  max-height: min(52vh, 380px);
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  border-radius: 12px;
+}
+
+@keyframes reward-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
 @keyframes pulse {
   0%,
   100% {
