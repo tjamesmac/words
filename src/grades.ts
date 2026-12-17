@@ -24,6 +24,10 @@ export const GRADES: readonly Grade[] = [
 
 export const DEFAULT_GRADE_ID: GradeId = "reception";
 
+export function isGradeId(value: string | null | undefined): value is GradeId {
+  return GRADES.some((grade) => grade.id === value);
+}
+
 export function getGradeById(id: GradeId): Grade {
   return GRADES.find((grade) => grade.id === id) ?? GRADES[0];
 }

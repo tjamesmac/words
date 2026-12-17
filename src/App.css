@@ -122,9 +122,14 @@
     background-color 0.15s;
 }
 
-.progress-toggle:hover {
+.progress-toggle:hover:not(:disabled) {
   border-color: var(--accent-border);
   color: var(--text-h);
+}
+
+.progress-toggle:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .progress-track {

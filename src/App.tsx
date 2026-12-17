@@ -1,13 +1,49 @@
 import "./App.css";
-import { useState } from "react";
-import { DEFAULT_GRADE_ID, GRADES, getGradeById, type GradeId } from "./grades";
+import { useEffect, useState } from "react";
+import { DEFAULT_GRADE_ID, GRADES, getGradeById, isGradeId, type GradeId } from "./grades";
 import { Words } from "./Words";
 
+const GRADE_STORAGE_KEY = "words:selectedGrade";
+
+function getInitialGradeId(): GradeId {
+  if (typeof window === "undefined") return DEFAULT_GRADE_ID;
+
+  const urlGrade = new URLSearchParams(window.location.search).get("grade");
+  if (isGradeId(urlGrade)) {
+    return urlGrade;
+  }
+
+  try {
+    const storedGrade = window.localStorage.getItem(GRADE_STORAGE_KEY);
+    if (isGradeId(storedGrade)) {
+      return storedGrade;
+    }
+  } catch {
+    // Ignore storage access errors.
+  }
+
+  return DEFAULT_GRADE_ID;
+}
+
 function App() {
-  const [selectedGradeId, setSelectedGradeId] = useState<GradeId>(DEFAULT_GRADE_ID);
+  const [selectedGradeId, setSelectedGradeId] = useState<GradeId>(getInitialGradeId);
   const [isRecording, setIsRecording] = useState(false);
 
   const selectedGrade = getGradeById(selectedGradeId);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(GRADE_STORAGE_KEY, selectedGradeId);
+    } catch {
+      // Ignore storage access errors.
+    }
+
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("grade") !== selectedGradeId) {
+      url.searchParams.set("grade", selectedGradeId);
+      window.history.replaceState(null, "", url);
+    }
+  }, [selectedGradeId]);
 
   function handleSelectGrade(gradeId: GradeId) {
     if (isRecording || gradeId === selectedGradeId) return;

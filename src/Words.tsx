@@ -4,6 +4,7 @@ import { useUserMedia } from "./hooks/useUserMedia";
 
 import type { Grade } from "./grades";
 import { getNextRewardImage, WORDS_PER_REWARD } from "./rewards";
+import { clearGradeSession, loadGradeSession, saveClip, saveSessionMeta } from "./sessionStorage";
 const AUDIO_CONSTRAINTS = { video: false, audio: true } as const;
 const SKIP_TO_END_THRESHOLD = 3;
 
@@ -52,6 +53,7 @@ export function Words({ grade, onRecordingChange }: WordsProps) {
   const [skipCount, setSkipCount] = useState(0);
   const [isSessionEndedEarly, setIsSessionEndedEarly] = useState(false);
   const [rewardImage, setRewardImage] = useState<string | null>(null);
+  const [isHydrating, setIsHydrating] = useState(true);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
@@ -80,6 +82,37 @@ export function Words({ grade, onRecordingChange }: WordsProps) {
       onRecordingChange?.(false);
     };
   }, [isRecording, onRecordingChange]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    void loadGradeSession(grade.id).then(({ clipsByWord, meta }) => {
+      if (cancelled) return;
+
+      const hydratedClips: (RecordedClip | null)[] = words.map((word) => {
+        const blob = clipsByWord.get(word);
+        if (!blob) return null;
+        return { word, blob, url: URL.createObjectURL(blob) };
+      });
+
+      clipsRef.current = hydratedClips;
+      setClips(hydratedClips);
+
+      const firstUnrecorded = findNextUnrecordedIndex(hydratedClips, -1);
+      const validSavedIndex =
+        meta.currentIndex !== null && meta.currentIndex >= 0 && meta.currentIndex < words.length
+          ? meta.currentIndex
+          : null;
+      setCurrentIndex(validSavedIndex ?? (firstUnrecorded !== -1 ? firstUnrecorded : 0));
+      setSkipCount(meta.skipCount);
+      setIsSessionEndedEarly(meta.isSessionEndedEarly);
+      setIsHydrating(false);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [grade.id, words]);
 
   useEffect(() => {
     return () => {
@@ -153,6 +186,7 @@ export function Words({ grade, onRecordingChange }: WordsProps) {
         nextClips[wordIndex] = { word, blob, url };
         clipsRef.current = nextClips;
         setClips(nextClips);
+        void saveClip(grade.id, word, blob);
 
         const nextRecordedCount = nextClips.filter((clip) => clip !== null).length;
         if (!wasAlreadyRecorded && nextRecordedCount % WORDS_PER_REWARD === 0) {
@@ -166,8 +200,18 @@ export function Words({ grade, onRecordingChange }: WordsProps) {
         const nextUnrecorded = findNextUnrecordedIndex(nextClips, wordIndex);
         if (nextUnrecorded === -1) {
           stopCapture();
+          void saveSessionMeta(grade.id, {
+            currentIndex: wordIndex,
+            isSessionEndedEarly: false,
+            skipCount,
+          });
         } else {
           setCurrentIndex(nextUnrecorded);
+          void saveSessionMeta(grade.id, {
+            currentIndex: nextUnrecorded,
+            isSessionEndedEarly: false,
+            skipCount,
+          });
         }
       };
 
@@ -191,9 +235,24 @@ export function Words({ grade, onRecordingChange }: WordsProps) {
     if (isRecording) return;
     const nextUnrecorded = findNextUnrecordedIndex(clips, currentIndex);
     if (nextUnrecorded !== -1) {
+      const nextSkipCount = skipCount + 1;
       setCurrentIndex(nextUnrecorded);
-      setSkipCount((count) => count + 1);
+      setSkipCount(nextSkipCount);
+      void saveSessionMeta(grade.id, {
+        currentIndex: nextUnrecorded,
+        isSessionEndedEarly,
+        skipCount: nextSkipCount,
+      });
     }
+  }
+
+  function handleSelectWord(index: number) {
+    setCurrentIndex(index);
+    void saveSessionMeta(grade.id, {
+      currentIndex: index,
+      isSessionEndedEarly,
+      skipCount,
+    });
   }
 
   function handleEndSession() {
@@ -201,11 +260,21 @@ export function Words({ grade, onRecordingChange }: WordsProps) {
     stopCapture();
     setShowWordList(false);
     setIsSessionEndedEarly(true);
+    void saveSessionMeta(grade.id, {
+      currentIndex,
+      isSessionEndedEarly: true,
+      skipCount,
+    });
   }
 
   function handleResumeSession() {
     stopAllAudio();
     setIsSessionEndedEarly(false);
+    void saveSessionMeta(grade.id, {
+      currentIndex,
+      isSessionEndedEarly: false,
+      skipCount,
+    });
   }
 
   function stopAllAudio() {
@@ -292,6 +361,7 @@ export function Words({ grade, onRecordingChange }: WordsProps) {
   function handleNewSession() {
     stopAllAudio();
     stopCapture();
+    void clearGradeSession(grade.id);
     for (const clip of clipsRef.current) {
       if (clip) {
         URL.revokeObjectURL(clip.url);
@@ -318,6 +388,17 @@ export function Words({ grade, onRecordingChange }: WordsProps) {
       >
         <p className="error">Audio recording is not supported in this browser.</p>
       </main>
+    );
+  }
+
+  if (isHydrating) {
+    return (
+      <main
+        className="session"
+        role="tabpanel"
+        id={`grade-panel-${grade.id}`}
+        aria-labelledby={`grade-tab-${grade.id}`}
+      />
     );
   }
 
@@ -458,6 +539,16 @@ export function Words({ grade, onRecordingChange }: WordsProps) {
             >
               {showWordList ? "Hide words" : "All words"}
             </button>
+            {recordedCount > 0 && (
+              <button
+                type="button"
+                className="progress-toggle"
+                onClick={handleEndSession}
+                disabled={isRecording}
+              >
+                Review
+              </button>
+            )}
           </div>
         </div>
 
@@ -482,7 +573,7 @@ export function Words({ grade, onRecordingChange }: WordsProps) {
                   key={`${word}-${index}`}
                   type="button"
                   className={`word-chip${isDone ? " is-done" : ""}${isCurrent ? " is-current" : ""}`}
-                  onClick={() => setCurrentIndex(index)}
+                  onClick={() => handleSelectWord(index)}
                   disabled={isRecording}
                   aria-current={isCurrent ? "step" : undefined}
                 >
